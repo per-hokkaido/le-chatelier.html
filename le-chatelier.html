@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Sim2：ルシャトリエの原理 ― 平衡を乱してみよう</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', 'Meiryo', sans-serif;
+      background: linear-gradient(145deg, #0c1222 0%, #101c2e 50%, #0a1a2a 100%);
+      min-height: 100vh; min-height: 100dvh;
+      color: #e0e0e0; overflow: hidden; touch-action: manipulation;
+    }
+
+    .container {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      grid-template-rows: 1fr;
+      height: 100vh; height: 100dvh;
+      gap: 12px; padding: 12px;
+    }
+
+    .sim-area {
+      display: flex; flex-direction: column; gap: 10px; min-height: 0;
+    }
+
+    /* ========== Q vs K ディスプレイ ========== */
+    .qk-display {
+      height: 110px; min-height: 110px;
+      background: linear-gradient(145deg, #14243d, #0e1b30);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+      padding: 12px 20px;
+      display: flex; align-items: center; justify-content: center; gap: 20px;
+      position: relative; overflow: hidden;
+      transition: box-shadow 0.8s ease;
+    }
+
+    .qk-display.eq-state {
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04),
+                  0 0 40px rgba(74,222,128,0.12);
+    }
+
+    .qk-display.perturbed-state {
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04),
+                  0 0 40px rgba(251,191,36,0.15);
+    }
+
+    .qk-box {
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      min-width: 90px;
+    }
+
+    .qk-label {
+      font-size: 0.72rem; color: #94a3b8; font-weight: 500;
+    }
+
+    .qk-value {
+      font-size: 1.8rem; font-weight: 800; font-variant-numeric: tabular-nums;
+      transition: color 0.5s;
+    }
+
+    .qk-value.q-val { color: #c084fc; }
+    .qk-value.k-val { color: #fbbf24; }
+
+    .qk-formula {
+      font-size: 0.65rem; color: #64748b;
+    }
+
+    /* 中央の方向矢印 */
+    .direction-display {
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      min-width: 140px;
+    }
+
+    .direction-arrow {
+      font-size: 2.2rem; font-weight: 900;
+      transition: all 0.5s ease;
+      line-height: 1;
+    }
+
+    .direction-arrow.right { color: #22d3ee; }
+    .direction-arrow.left { color: #fb923c; }
+    .direction-arrow.balanced { color: #4ade80; font-size: 1.5rem; }
+
+    .direction-text {
+      font-size: 0.78rem; font-weight: 600;
+      text-align: center;
+      transition: color 0.5s;
+      min-height: 2.4em;
+    }
+
+    .direction-reason {
+      font-size: 0.65rem; color: #94a3b8;
+      text-align: center;
+      min-height: 1.2em;
+    }
+
+    /* ========== 分子コンテナ ========== */
+    .molecule-view {
+      flex: 1;
+      background: linear-gradient(145deg, #14243d, #0e1b30);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+      padding: 12px; display: flex; flex-direction: column; min-height: 0;
+    }
+
+    .molecule-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 8px; flex-wrap: wrap; gap: 6px;
+    }
+
+    .molecule-title { font-size: 0.88rem; font-weight: 600; color: #67e8f9; }
+    .mol-counts { display: flex; gap: 14px; font-size: 0.85rem; }
+    .c-a { color: #22d3ee; font-weight: 700; }
+    .c-b { color: #fb923c; font-weight: 700; }
+
+    .mol-canvas-wrap {
+      flex: 1; position: relative; border-radius: 12px; overflow: hidden;
+      background: #060e1a; border: 1px solid rgba(255,255,255,0.06); min-height: 0;
+    }
+    #moleculeCanvas { width: 100%; height: 100%; display: block; }
+
+    .event-flash {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 1.1rem; font-weight: 700; pointer-events: none;
+      padding: 8px 20px; border-radius: 12px;
+      opacity: 0; z-index: 10; transition: opacity 0.3s;
+      white-space: nowrap;
+    }
+    .event-flash.show {
+      opacity: 1; animation: flash-fade 2s ease-out forwards;
+    }
+    @keyframes flash-fade {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      70% { opacity: 1; }
+      100% { opacity: 0; transform: translate(-50%, -60%) scale(0.95); }
+    }
+
+    /* ========== グラフ ========== */
+    .graph-area {
+      height: 150px; min-height: 150px;
+      background: linear-gradient(145deg, #14243d, #0e1b30);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+      padding: 10px; display: flex; flex-direction: column;
+    }
+
+    .graph-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 4px; flex-wrap: wrap; gap: 6px;
+    }
+
+    .graph-title { font-size: 0.85rem; font-weight: 600; color: #a78bfa; }
+    .graph-legend { display: flex; gap: 14px; font-size: 0.68rem; }
+    .legend-item { display: flex; align-items: center; gap: 4px; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .dot-a { background: #22d3ee; } .dot-b { background: #fb923c; }
+
+    .graph-canvas-wrap { flex: 1; position: relative; min-height: 0; }
+    #graphCanvas { width: 100%; height: 100%; display: block; }
+
+    /* ========== コントロールパネル ========== */
+    .control-panel {
+      background: linear-gradient(145deg, #14243d, #0e1b30);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+      padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+    }
+
+    .panel-title {
+      font-size: 1rem; font-weight: 700; color: #f0f0f0;
+      text-align: center; padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .reaction-display {
+      text-align: center; font-size: 1.2rem; font-weight: 700; padding: 2px 0; letter-spacing: 1px;
+    }
+    .sp-a { color: #22d3ee; } .sp-b { color: #fb923c; }
+    .arrow-r { color: #94a3b8; }
+    .endo-label { font-size: 0.68rem; color: #f87171; font-weight: 500; }
+
+    /* 撹乱セクション */
+    .perturb-section {
+      background: rgba(0,0,0,0.25); border-radius: 12px; padding: 12px;
+    }
+
+    .perturb-title {
+      font-size: 0.78rem; color: #fbbf24; font-weight: 600; margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .perturb-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+
+    .perturb-btn {
+      padding: 10px 6px; border: none; border-radius: 10px;
+      font-size: 0.78rem; font-weight: 600; cursor: pointer;
+      transition: all 0.15s; min-height: 42px;
+      display: flex; align-items: center; justify-content: center; gap: 3px;
+    }
+
+    .pb-add-a {
+      background: linear-gradient(145deg, #164e63, #0e3a4a); color: #22d3ee;
+      border: 1px solid rgba(34,211,238,0.2);
+    }
+    .pb-add-a:hover { border-color: rgba(34,211,238,0.5); }
+
+    .pb-add-b {
+      background: linear-gradient(145deg, #5c2d0e, #4a2508); color: #fb923c;
+      border: 1px solid rgba(251,146,60,0.2);
+    }
+    .pb-add-b:hover { border-color: rgba(251,146,60,0.5); }
+
+    .pb-remove-a {
+      background: linear-gradient(145deg, #1e293b, #172030); color: #67e8f9;
+      border: 1px solid rgba(103,232,249,0.15);
+    }
+    .pb-remove-a:hover { border-color: rgba(103,232,249,0.4); }
+
+    .pb-remove-b {
+      background: linear-gradient(145deg, #1e293b, #172030); color: #fdba74;
+      border: 1px solid rgba(253,186,116,0.15);
+    }
+    .pb-remove-b:hover { border-color: rgba(253,186,116,0.4); }
+
+    .pb-heat {
+      background: linear-gradient(145deg, #7f1d1d, #5c1515); color: #fca5a5;
+      border: 1px solid rgba(252,165,165,0.2);
+    }
+    .pb-heat:hover { border-color: rgba(252,165,165,0.5); }
+
+    .pb-cool {
+      background: linear-gradient(145deg, #1e3a5f, #0f2a4a); color: #93c5fd;
+      border: 1px solid rgba(147,197,253,0.2);
+    }
+    .pb-cool:hover { border-color: rgba(147,197,253,0.5); }
+
+    .perturb-btn:disabled {
+      opacity: 0.4; cursor: not-allowed;
+    }
+
+    /* コントロール */
+    .control-group { display: flex; flex-direction: column; gap: 5px; }
+    .control-label {
+      font-size: 0.78rem; color: #94a3b8;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .control-value { font-weight: 600; font-size: 0.85rem; }
+    .val-blue { color: #60a5fa; }
+
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 6px; border-radius: 3px;
+      background: #1e3050; outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%;
+      background: linear-gradient(145deg, #93c5fd, #3b82f6);
+      box-shadow: 0 2px 8px rgba(59,130,246,0.5); cursor: pointer;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: linear-gradient(145deg, #93c5fd, #3b82f6);
+      box-shadow: 0 2px 8px rgba(59,130,246,0.5); cursor: pointer; border: none;
+    }
+
+    /* 統計 */
+    .stats-box {
+      background: rgba(0,0,0,0.25); border-radius: 12px; padding: 10px;
+    }
+    .stats-title { font-size: 0.7rem; color: #94a3b8; margin-bottom: 6px; }
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .stat-item { text-align: center; }
+    .stat-value { font-size: 1rem; font-weight: 700; color: #f0f0f0; }
+    .stat-label { font-size: 0.58rem; color: #64748b; }
+
+    /* イベントログ */
+    .event-log {
+      background: rgba(0,0,0,0.3); border-radius: 10px; padding: 10px;
+      max-height: 90px; overflow-y: auto;
+    }
+    .event-log-title { font-size: 0.7rem; color: #94a3b8; margin-bottom: 4px; }
+    .event-log-list {
+      font-size: 0.7rem; color: #cbd5e1; line-height: 1.5;
+      list-style: none;
+    }
+    .event-log-list li { padding: 1px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .event-log-list .ev-time { color: #64748b; margin-right: 4px; }
+
+    .button-group { display: flex; gap: 8px; margin-top: auto; }
+    .btn {
+      flex: 1; padding: 12px 10px; border: none; border-radius: 12px;
+      font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: all 0.15s;
+      display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px;
+    }
+    .btn-primary {
+      background: linear-gradient(145deg, #22c55e, #16a34a); color: white;
+      box-shadow: 0 4px 15px rgba(34,197,94,0.35);
+    }
+    .btn-primary:hover { transform: translateY(-1px); }
+    .btn-primary.running {
+      background: linear-gradient(145deg, #f59e0b, #d97706);
+      box-shadow: 0 4px 15px rgba(245,158,11,0.35);
+    }
+    .btn-secondary {
+      background: linear-gradient(145deg, #475569, #334155); color: white;
+    }
+    .btn-secondary:hover { background: linear-gradient(145deg, #64748b, #475569); }
+
+    /* ========== レスポンシブ ========== */
+    @media (max-width: 960px) {
+      .container {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr auto auto;
+        gap: 8px; padding: 8px;
+      }
+      .qk-display { order: 1; height: 90px; min-height: 90px; }
+      .sim-area { order: 2; }
+      .graph-area { order: 3; height: 120px; min-height: 120px; }
+      .control-panel { order: 4; padding: 12px; gap: 8px; }
+      .panel-title { display: none; }
+      .perturb-grid { grid-template-columns: repeat(3, 1fr); }
+      .stats-grid { grid-template-columns: repeat(4, 1fr); }
+      .event-log { max-height: 60px; }
+    }
+
+    @media (max-width: 480px) {
+      .qk-display { height: 80px; min-height: 80px; padding: 8px 12px; gap: 10px; }
+      .qk-value { font-size: 1.4rem; }
+      .direction-arrow { font-size: 1.6rem; }
+      .direction-display { min-width: 100px; }
+      .molecule-view { padding: 8px; border-radius: 12px; }
+      .graph-area { height: 100px; min-height: 100px; }
+      .perturb-grid { grid-template-columns: repeat(2, 1fr); }
+      .perturb-btn { font-size: 0.72rem; min-height: 38px; padding: 8px 4px; }
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-height: 500px) and (orientation: landscape) {
+      .container { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+      .sim-area { grid-column: 1; }
+      .qk-display { height: 70px; min-height: 70px; }
+      .graph-area { display: none; }
+      .control-panel { grid-column: 2; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="sim-area">
+      <!-- Q vs K ディスプレイ -->
+      <div class="qk-display eq-state" id="qkDisplay">
+        <div class="qk-box">
+          <div class="qk-label">反応商 Q</div>
+          <div class="qk-value q-val" id="qValue">2.00</div>
+          <div class="qk-formula">[B] / [A]</div>
+        </div>
+
+        <div class="direction-display">
+          <div class="direction-arrow balanced" id="dirArrow">＝</div>
+          <div class="direction-text" id="dirText" style="color:#4ade80">平衡状態 Q = K</div>
+          <div class="direction-reason" id="dirReason">正反応速度 = 逆反応速度</div>
+        </div>
+
+        <div class="qk-box">
+          <div class="qk-label">平衡定数 K</div>
+          <div class="qk-value k-val" id="kValue">2.00</div>
+          <div class="qk-formula">k₁ / k₂</div>
+        </div>
+      </div>
+
+      <!-- 分子コンテナ -->
+      <div class="molecule-view">
+        <div class="molecule-header">
+          <div class="molecule-title">⚗️ 反応容器（ミクロ視点）</div>
+          <div class="mol-counts">
+            A: <span class="c-a" id="countA">0</span> ｜
+            B: <span class="c-b" id="countB">0</span>
+          </div>
+        </div>
+        <div class="mol-canvas-wrap">
+          <canvas id="moleculeCanvas"></canvas>
+          <div class="event-flash" id="eventFlash"></div>
+        </div>
+      </div>
+
+      <!-- グラフ -->
+      <div class="graph-area">
+        <div class="graph-header">
+          <div class="graph-title">📊 濃度の時間変化</div>
+          <div class="graph-legend">
+            <div class="legend-item"><div class="legend-dot dot-a"></div><span>A</span></div>
+            <div class="legend-item"><div class="legend-dot dot-b"></div><span>B</span></div>
+          </div>
+        </div>
+        <div class="graph-canvas-wrap"><canvas id="graphCanvas"></canvas></div>
+      </div>
+    </div>
+
+    <!-- コントロールパネル -->
+    <div class="control-panel">
+      <div class="panel-title">🧪 ルシャトリエの原理</div>
+
+      <div class="reaction-display">
+        <span class="sp-a">A</span>
+        <span class="arrow-r"> ⇌ </span>
+        <span class="sp-b">B</span>
+        <br><span class="endo-label">（正反応は吸熱反応 ΔH > 0）</span>
+      </div>
+
+      <!-- 撹乱ボタン群 -->
+      <div class="perturb-section">
+        <div class="perturb-title">⚡ 平衡を乱す操作</div>
+        <div class="perturb-grid">
+          <button class="perturb-btn pb-add-a" id="btnAddA">＋ A を追加</button>
+          <button class="perturb-btn pb-add-b" id="btnAddB">＋ B を追加</button>
+          <button class="perturb-btn pb-remove-a" id="btnRemA">－ A を除去</button>
+          <button class="perturb-btn pb-remove-b" id="btnRemB">－ B を除去</button>
+          <button class="perturb-btn pb-heat" id="btnHeat">🔥 加熱する</button>
+          <button class="perturb-btn pb-cool" id="btnCool">❄️ 冷却する</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label">
+          <span>再生速度</span>
+          <span class="control-value val-blue" id="speedVal">1.0x</span>
+        </div>
+        <input type="range" id="speedSlider" min="0.5" max="3" step="0.25" value="1">
+      </div>
+
+      <div class="stats-box">
+        <div class="stats-title">📋 状態</div>
+        <div class="stats-grid">
+          <div class="stat-item">
+            <div class="stat-value" id="elapsedTime">0.0</div>
+            <div class="stat-label">経過時間 (秒)</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value" id="tempDisplay">300 K</div>
+            <div class="stat-label">温度</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value" id="kfDisplay">0.40</div>
+            <div class="stat-label">k₁ (A→B)</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value" id="krDisplay">0.20</div>
+            <div class="stat-label">k₂ (B→A)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- イベントログ -->
+      <div class="event-log">
+        <div class="event-log-title">📝 操作ログ</div>
+        <ul class="event-log-list" id="eventLog">
+          <li><span class="ev-time">0.0s</span> 平衡状態から開始</li>
+        </ul>
+      </div>
+
+      <div class="button-group">
+        <button class="btn btn-primary" id="startBtn">▶ スタート</button>
+        <button class="btn btn-secondary" id="resetBtn">↺ リセット</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ============================================
+    // 設定
+    // ============================================
+    const TOTAL_MOLECULES = 60;  // 固定総数
+    const MOL_R = 7;
+    const MOL_SPEED = 55;
+
+    // 速度定数の基準値
+    let baseKf = 0.40;  // 正反応速度定数
+    let baseKr = 0.20;  // 逆反応速度定数
+    let kF = baseKf;
+    let kR = baseKr;
+
+    // 温度とその効果
+    let temperature = 300;  // K
+    // 正反応は吸熱 → 温度上昇で kF が大きく増加
+    // 逆反応は発熱 → 温度上昇で kR は少しだけ増加
+
+    let molecules = [];
+    let effects = [];
+    let graphData = [];
+
+    let isRunning = false;
+    let simTime = 0;
+    let speed = 1.0;
+
+    let smoothRateF = 0, smoothRateR = 0;
+    const SMOOTH = 0.93;
+    let eqTimer = 0;
+    let equilibriumReached = false;
+
+    let lastFrameTime = 0;
+
+    let molCanvas, molCtx, graphCanvas, graphCtx;
+
+    // ============================================
+    // 初期化
+    // ============================================
+    function init() {
+      molCanvas = document.getElementById('moleculeCanvas');
+      graphCanvas = document.getElementById('graphCanvas');
+      molCtx = molCanvas.getContext('2d');
+      graphCtx = graphCanvas.getContext('2d');
+
+      resizeAll();
+      window.addEventListener('resize', resizeAll);
+
+      document.getElementById('startBtn').addEventListener('click', toggleSim);
+      document.getElementById('resetBtn').addEventListener('click', resetSim);
+      document.getElementById('speedSlider').addEventListener('input', e => {
+        speed = parseFloat(e.target.value);
+        document.getElementById('speedVal').textContent = speed.toFixed(1) + 'x';
+      });
+
+      // 撹乱ボタン
+      document.getElementById('btnAddA').addEventListener('click', () => perturb('addA'));
+      document.getElementById('btnAddB').addEventListener('click', () => perturb('addB'));
+      document.getElementById('btnRemA').addEventListener('click', () => perturb('remA'));
+      document.getElementById('btnRemB').addEventListener('click', () => perturb('remB'));
+      document.getElementById('btnHeat').addEventListener('click', () => perturb('heat'));
+      document.getElementById('btnCool').addEventListener('click', () => perturb('cool'));
+
+      initEquilibrium();
+      drawAll();
+    }
+
+    function resizeAll() {
+      const dpr = window.devicePixelRatio || 1;
+      [molCanvas, graphCanvas].forEach(c => {
+        const p = c.parentElement;
+        const w = p.clientWidth, h = p.clientHeight;
+        c.width = w * dpr; c.height = h * dpr;
+        c.style.width = w + 'px'; c.style.height = h + 'px';
+        c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+      });
+      if (!isRunning) drawAll();
+    }
+
+    function drawAll() { drawMolecules(); drawGraph(); }
+
+    // ============================================
+    // 平衡状態で初期化
+    // ============================================
+    function initEquilibrium() {
+      molecules = []; effects = [];
+      simTime = 0; temperature = 300;
+      kF = baseKf; kR = baseKr;
+      equilibriumReached = true; eqTimer = 5;
+
+      // K = kF/kR = 2.0 → 平衡時 [B]/[A] = 2 → A:B = 1:2 → A=20, B=40
+      const K = kF / kR;
+      const numB = Math.round(TOTAL_MOLECULES * K / (1 + K));
+      const numA = TOTAL_MOLECULES - numB;
+
+      const w = molCanvas.clientWidth || 600, h = molCanvas.clientHeight || 400;
+      for (let i = 0; i < numA; i++) molecules.push(makeMol('A', w, h));
+      for (let i = 0; i < numB; i++) molecules.push(makeMol('B', w, h));
+
+      const cA = numA, cB = numB;
+      smoothRateF = kF * cA;
+      smoothRateR = kR * cB;
+
+      graphData = [{ time: 0, a: numA, b: numB }];
+      document.getElementById('eventLog').innerHTML =
+        '<li><span class="ev-time">0.0s</span> 平衡状態（A:' + numA + ', B:' + numB + '）から開始</li>';
+
+      updateUI();
+      updateQK();
+      updateRateConstants();
+    }
+
+    function makeMol(type, aw, ah) {
+      const m = MOL_R + 4;
+      const ang = Math.random() * Math.PI * 2;
+      const spd = MOL_SPEED * (0.5 + Math.random());
+      return {
+        x: m + Math.random() * (aw - m * 2),
+        y: m + Math.random() * (ah - m * 2),
+        vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+        type, flashTimer: 0
+      };
+    }
+
+    // ============================================
+    // 撹乱操作
+    // ============================================
+    function perturb(action) {
+      const w = molCanvas.clientWidth, h = molCanvas.clientHeight;
+      let msg = '', flashMsg = '', flashColor = '';
+      const cA = molecules.filter(m => m.type === 'A').length;
+      const cB = molecules.filter(m => m.type === 'B').length;
+
+      switch (action) {
+        case 'addA':
+          for (let i = 0; i < 15; i++) molecules.push(makeMol('A', w, h));
+          msg = 'Aを15個追加'; flashMsg = '＋A を追加！'; flashColor = '#22d3ee';
+          break;
+        case 'addB':
+          for (let i = 0; i < 15; i++) molecules.push(makeMol('B', w, h));
+          msg = 'Bを15個追加'; flashMsg = '＋B を追加！'; flashColor = '#fb923c';
+          break;
+        case 'remA':
+          if (cA < 8) return;
+          let remA = 0;
+          molecules = molecules.filter(m => {
+            if (m.type === 'A' && remA < 12) { remA++; return false; }
+            return true;
+          });
+          msg = 'Aを' + remA + '個除去'; flashMsg = '－A を除去！'; flashColor = '#67e8f9';
+          break;
+        case 'remB':
+          if (cB < 8) return;
+          let remB = 0;
+          molecules = molecules.filter(m => {
+            if (m.type === 'B' && remB < 12) { remB++; return false; }
+            return true;
+          });
+          msg = 'Bを' + remB + '個除去'; flashMsg = '－B を除去！'; flashColor = '#fdba74';
+          break;
+        case 'heat':
+          if (temperature >= 500) return;
+          temperature += 50;
+          updateRateConstants();
+          msg = '加熱 → ' + temperature + 'K（K↑）'; flashMsg = '🔥 加熱！K が増加'; flashColor = '#fca5a5';
+          break;
+        case 'cool':
+          if (temperature <= 200) return;
+          temperature -= 50;
+          updateRateConstants();
+          msg = '冷却 → ' + temperature + 'K（K↓）'; flashMsg = '❄️ 冷却！K が減少'; flashColor = '#93c5fd';
+          break;
+      }
+
+      equilibriumReached = false;
+      eqTimer = 0;
+
+      addLog(msg);
+      showFlash(flashMsg, flashColor);
+      updateQK();
+      updateUI();
+      if (!isRunning) drawAll();
+    }
+
+    // 温度に基づいて速度定数を更新
+    function updateRateConstants() {
+      // アレニウスの式を簡略化：吸熱反応はT上昇でkが大きく増加
+      const tRatio = temperature / 300;
+      // 正反応（吸熱）：活性化エネルギーが高い → 温度の影響が大きい
+      kF = baseKf * Math.pow(tRatio, 3.5);
+      // 逆反応（発熱）：活性化エネルギーが低い → 温度の影響が小さい
+      kR = baseKr * Math.pow(tRatio, 1.5);
+
+      document.getElementById('kfDisplay').textContent = kF.toFixed(2);
+      document.getElementById('krDisplay').textContent = kR.toFixed(2);
+      document.getElementById('tempDisplay').textContent = temperature + ' K';
+    }
+
+    function showFlash(msg, color) {
+      const el = document.getElementById('eventFlash');
+      el.textContent = msg;
+      el.style.background = color + '22';
+      el.style.color = color;
+      el.style.border = '1px solid ' + color + '44';
+      el.classList.remove('show');
+      void el.offsetWidth; // reflow
+      el.classList.add('show');
+    }
+
+    function addLog(msg) {
+      const list = document.getElementById('eventLog');
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="ev-time">' + simTime.toFixed(1) + 's</span> ' + msg;
+      list.insertBefore(li, list.firstChild);
+      if (list.children.length > 20) list.removeChild(list.lastChild);
+    }
+
+    // ============================================
+    // コントロール
+    // ============================================
+    function toggleSim() {
+      isRunning = !isRunning;
+      const btn = document.getElementById('startBtn');
+      if (isRunning) {
+        btn.textContent = '⏸ 一時停止'; btn.classList.add('running');
+        lastFrameTime = performance.now();
+        requestAnimationFrame(loop);
+      } else {
+        btn.textContent = '▶ 再開'; btn.classList.remove('running');
+      }
+    }
+
+    function resetSim() {
+      isRunning = false;
+      document.getElementById('startBtn').textContent = '▶ スタート';
+      document.getElementById('startBtn').classList.remove('running');
+      initEquilibrium();
+      drawAll();
+    }
+
+    // ============================================
+    // メインループ
+    // ============================================
+    function loop(ts) {
+      if (!isRunning) return;
+      const realDt = Math.min((ts - lastFrameTime) / 1000, 0.05);
+      lastFrameTime = ts;
+      update(realDt * speed);
+      drawAll();
+      updateUI();
+      updateQK();
+      requestAnimationFrame(loop);
+    }
+
+    // ============================================
+    // 物理更新
+    // ============================================
+    function update(dt) {
+      simTime += dt;
+      const w = molCanvas.clientWidth, h = molCanvas.clientHeight;
+
+      molecules.forEach(mol => {
+        mol.x += mol.vx * dt; mol.y += mol.vy * dt;
+        if (mol.x < MOL_R) { mol.x = MOL_R; mol.vx = Math.abs(mol.vx); }
+        if (mol.x > w - MOL_R) { mol.x = w - MOL_R; mol.vx = -Math.abs(mol.vx); }
+        if (mol.y < MOL_R) { mol.y = MOL_R; mol.vy = Math.abs(mol.vy); }
+        if (mol.y > h - MOL_R) { mol.y = h - MOL_R; mol.vy = -Math.abs(mol.vy); }
+
+        if (mol.type === 'A') {
+          if (Math.random() < 1 - Math.exp(-kF * dt)) {
+            mol.type = 'B'; mol.flashTimer = 0.3;
+            effects.push({ x: mol.x, y: mol.y, timer: 0.35, color: '#fb923c' });
+          }
+        } else {
+          if (Math.random() < 1 - Math.exp(-kR * dt)) {
+            mol.type = 'A'; mol.flashTimer = 0.3;
+            effects.push({ x: mol.x, y: mol.y, timer: 0.35, color: '#22d3ee' });
+          }
+        }
+        if (mol.flashTimer > 0) mol.flashTimer -= dt;
+      });
+
+      effects = effects.filter(e => { e.timer -= dt; return e.timer > 0; });
+
+      const cA = molecules.filter(m => m.type === 'A').length;
+      const cB = molecules.filter(m => m.type === 'B').length;
+      smoothRateF = SMOOTH * smoothRateF + (1 - SMOOTH) * kF * cA;
+      smoothRateR = SMOOTH * smoothRateR + (1 - SMOOTH) * kR * cB;
+
+      // 平衡検出
+      const maxR = Math.max(smoothRateF, smoothRateR, 0.1);
+      const ratio = Math.abs(smoothRateF - smoothRateR) / maxR;
+      if (ratio < 0.08 && simTime > 0.5) {
+        eqTimer += dt;
+        if (eqTimer > 2.5 && !equilibriumReached) {
+          equilibriumReached = true;
+          addLog('✅ 新しい平衡に到達 (A:' + cA + ', B:' + cB + ')');
+        }
+      } else {
+        eqTimer = Math.max(0, eqTimer - dt * 2);
+        if (equilibriumReached) equilibriumReached = false;
+      }
+
+      // グラフデータ
+      const last = graphData[graphData.length - 1];
+      if (simTime - last.time >= 0.15) {
+        graphData.push({ time: simTime, a: cA, b: cB });
+      }
+    }
+
+    // ============================================
+    // Q vs K 表示の更新
+    // ============================================
+    function updateQK() {
+      const cA = molecules.filter(m => m.type === 'A').length;
+      const cB = molecules.filter(m => m.type === 'B').length;
+
+      const Q = cA > 0 ? cB / cA : 999;
+      const K = kF / kR;
+
+      document.getElementById('qValue').textContent = Q.toFixed(2);
+      document.getElementById('kValue').textContent = K.toFixed(2);
+
+      const arrowEl = document.getElementById('dirArrow');
+      const textEl = document.getElementById('dirText');
+      const reasonEl = document.getElementById('dirReason');
+      const displayEl = document.getElementById('qkDisplay');
+
+      const tolerance = 0.15;
+      const diff = (Q - K) / Math.max(K, 0.01);
+
+      if (Math.abs(diff) < tolerance || equilibriumReached) {
+        arrowEl.textContent = '＝';
+        arrowEl.className = 'direction-arrow balanced';
+        textEl.textContent = '平衡状態 Q ≈ K';
+        textEl.style.color = '#4ade80';
+        reasonEl.textContent = '正反応速度 = 逆反応速度';
+        displayEl.className = 'qk-display eq-state';
+      } else if (Q < K) {
+        arrowEl.textContent = '→→→';
+        arrowEl.className = 'direction-arrow right';
+        textEl.textContent = 'Q < K → 正反応が進む（B増加）';
+        textEl.style.color = '#22d3ee';
+        reasonEl.textContent = 'Kに近づくため、Bを増やす方向へ';
+        displayEl.className = 'qk-display perturbed-state';
+      } else {
+        arrowEl.textContent = '←←←';
+        arrowEl.className = 'direction-arrow left';
+        textEl.textContent = 'Q > K → 逆反応が進む（A増加）';
+        textEl.style.color = '#fb923c';
+        reasonEl.textContent = 'Kに近づくため、Aを増やす方向へ';
+        displayEl.className = 'qk-display perturbed-state';
+      }
+
+      // ボタンの無効化
+      document.getElementById('btnRemA').disabled = cA < 8;
+      document.getElementById('btnRemB').disabled = cB < 8;
+      document.getElementById('btnHeat').disabled = temperature >= 500;
+      document.getElementById('btnCool').disabled = temperature <= 200;
+    }
+
+    // ============================================
+    // UI更新
+    // ============================================
+    function updateUI() {
+      const cA = molecules.filter(m => m.type === 'A').length;
+      const cB = molecules.filter(m => m.type === 'B').length;
+      document.getElementById('countA').textContent = cA;
+      document.getElementById('countB').textContent = cB;
+      document.getElementById('elapsedTime').textContent = simTime.toFixed(1);
+    }
+
+    // ============================================
+    // 分子描画
+    // ============================================
+    function drawMolecules() {
+      const ctx = molCtx;
+      const w = molCanvas.clientWidth, h = molCanvas.clientHeight;
+
+      ctx.fillStyle = '#060e1a';
+      ctx.fillRect(0, 0, w, h);
+
+      // グリッド
+      ctx.strokeStyle = 'rgba(255,255,255,0.015)'; ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let y = 0; y < h; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+      // 温度による背景色のヒント
+      if (temperature > 300) {
+        const intensity = (temperature - 300) / 200 * 0.08;
+        ctx.fillStyle = `rgba(220, 38, 38, ${intensity})`;
+        ctx.fillRect(0, 0, w, h);
+      } else if (temperature < 300) {
+        const intensity = (300 - temperature) / 100 * 0.08;
+        ctx.fillStyle = `rgba(37, 99, 235, ${intensity})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // エフェクト
+      effects.forEach(e => {
+        const p = 1 - e.timer / 0.35;
+        ctx.globalAlpha = (1 - p) * 0.5;
+        ctx.beginPath(); ctx.arc(e.x, e.y, MOL_R + p * 16, 0, Math.PI * 2);
+        ctx.strokeStyle = e.color; ctx.lineWidth = 2; ctx.stroke();
+        ctx.globalAlpha = 1;
+      });
+
+      // 分子
+      molecules.forEach(mol => {
+        const r = MOL_R;
+        if (mol.flashTimer > 0) {
+          const f = mol.flashTimer / 0.3;
+          ctx.globalAlpha = f * 0.3;
+          ctx.beginPath(); ctx.arc(mol.x, mol.y, r * 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = mol.type === 'A' ? '#22d3ee' : '#fb923c';
+          ctx.fill(); ctx.globalAlpha = 1;
+        }
+
+        ctx.beginPath(); ctx.arc(mol.x, mol.y, r, 0, Math.PI * 2);
+        const g = ctx.createRadialGradient(mol.x - r * 0.25, mol.y - r * 0.25, 0, mol.x, mol.y, r);
+        if (mol.type === 'A') {
+          g.addColorStop(0, mol.flashTimer > 0 ? '#fff' : '#67e8f9');
+          g.addColorStop(0.6, '#22d3ee'); g.addColorStop(1, '#0e7490');
+        } else {
+          g.addColorStop(0, mol.flashTimer > 0 ? '#fff' : '#fdba74');
+          g.addColorStop(0.6, '#fb923c'); g.addColorStop(1, '#c2410c');
+        }
+        ctx.fillStyle = g; ctx.fill();
+      });
+    }
+
+    // ============================================
+    // グラフ描画
+    // ============================================
+    function drawGraph() {
+      const ctx = graphCtx;
+      const w = graphCanvas.clientWidth, h = graphCanvas.clientHeight;
+
+      ctx.fillStyle = '#0b1422'; ctx.fillRect(0, 0, w, h);
+
+      const pad = { top: 10, right: 10, bottom: 22, left: 36 };
+      const gw = w - pad.left - pad.right, gh = h - pad.top - pad.bottom;
+      const winSize = 30;
+      const maxTime = Math.max(winSize, simTime + 2);
+      const minTime = maxTime - winSize;
+      const maxCount = Math.max(
+        molecules.length + 5, TOTAL_MOLECULES,
+        ...graphData.map(d => Math.max(d.a, d.b))
+      );
+
+      ctx.strokeStyle = '#1a2840'; ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.top + (gh * i) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
+        ctx.fillStyle = '#4a5568'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+        ctx.fillText(Math.round(maxCount * (1 - i / 4)), pad.left - 4, y + 3);
+      }
+
+      ctx.fillStyle = '#4a5568'; ctx.textAlign = 'center';
+      for (let t = Math.ceil(minTime / 5) * 5; t <= maxTime; t += 5) {
+        if (t < 0) continue;
+        const x = pad.left + ((t - minTime) / (maxTime - minTime)) * gw;
+        if (x >= pad.left) ctx.fillText(t.toFixed(0) + 's', x, h - pad.bottom + 13);
+      }
+
+      // 撹乱マーカー（グラフ上に縦線を引く）
+      // → 簡略化：ログから推定しない。グラフデータの急変で十分伝わる
+
+      const vis = graphData.filter(d => d.time >= minTime - 1);
+      if (vis.length < 2) return;
+
+      function tx(t) { return pad.left + ((t - minTime) / (maxTime - minTime)) * gw; }
+      function cy(c) { return pad.top + (1 - c / maxCount) * gh; }
+
+      // A
+      ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.5; ctx.beginPath();
+      vis.forEach((d, i) => { const x = tx(d.time), y = cy(d.a); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
+      ctx.stroke();
+
+      // B
+      ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2.5; ctx.beginPath();
+      vis.forEach((d, i) => { const x = tx(d.time), y = cy(d.b); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
+      ctx.stroke();
+
+      // ドット
+      const last = vis[vis.length - 1];
+      if (last) {
+        [{ c: last.a, col: '#22d3ee' }, { c: last.b, col: '#fb923c' }].forEach(item => {
+          ctx.beginPath(); ctx.arc(tx(last.time), cy(item.c), 4, 0, Math.PI * 2);
+          ctx.fillStyle = item.col; ctx.fill();
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+        });
+      }
+    }
+
+    // ============================================
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
